@@ -1,12 +1,13 @@
 import os
-from math import gcd
+from math import gcd, isqrt
 
 e = os.environ
 i = e.get('MAKEFUN_INPUT_DIR', '/input')
-n = os.listdir(i)[0]
+n = [f for f in os.listdir(i) if f.endswith('.in')][0]
 a = list(map(int, open(i + '/' + n, 'rb').read().split()))
 
-# small primes by sieve, for cheap trial division
+# small primes by sieve, grouped into chunks whose product fits in 62 bits
+# so trial division is one C-level gcd per chunk instead of a mod per prime
 lim = 1000
 sieve = bytearray(b'\x01') * (lim + 1)
 primes = []
@@ -14,6 +15,17 @@ for k in range(2, lim + 1):
     if sieve[k]:
         primes.append(k)
         sieve[k * k::k] = b'\x00' * len(sieve[k * k::k])
+chunks = []
+prod = 1
+group = []
+for p in primes:
+    if prod * p > (1 << 62):
+        chunks.append((prod, group))
+        prod = 1
+        group = []
+    prod *= p
+    group.append(p)
+chunks.append((prod, group))
 
 
 def is_prime(x):
@@ -52,7 +64,7 @@ def pollard(x):
         r = 1
         q = 1
         g = 1
-        m = 128
+        m = 256
         while g == 1:
             xx = y
             for _ in range(r):
@@ -82,6 +94,11 @@ def factor(x, out):
     if is_prime(x):
         out.append(x)
         return
+    s = isqrt(x)
+    if s * s == x:
+        factor(s, out)
+        factor(s, out)
+        return
     d = pollard(x)
     factor(d, out)
     factor(x // d, out)
@@ -95,12 +112,14 @@ for x0 in a[1:1 + a[0]]:
         continue
     x = x0
     out = []
-    for p in primes:
-        if p * p > x:
+    for prod, group in chunks:
+        if x == 1:
             break
-        while x % p == 0:
-            out.append(p)
-            x //= p
+        if gcd(x, prod) > 1:
+            for p in group:
+                while x % p == 0:
+                    out.append(p)
+                    x //= p
     if x > 1:
         factor(x, out)
     out.sort()
